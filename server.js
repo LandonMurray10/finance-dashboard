@@ -42,6 +42,7 @@ app.post('/api/create_link_token', async (req, res) => {
       products: [Products.Transactions],
       country_codes: [CountryCode.Us],
       language: 'en',
+      redirect_uri: 'https://landonmurray10.github.io/finance-dashboard/oauth.html',
     });
     res.json({ link_token: response.data.link_token });
   } catch (err) {

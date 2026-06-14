@@ -289,6 +289,34 @@ document.getElementById('end-date').value = today.toISOString().slice(0,10);
 document.getElementById('start-date').value = past.toISOString().slice(0,10);
 
 // ---- Plaid Link ----
+function createLinkHandler(token, receivedRedirectUri) {
+  const status = document.getElementById('status');
+  return Plaid.create({
+    token,
+    receivedRedirectUri,
+    onSuccess: async (public_token, metadata) => {
+      status.textContent = 'Linking account...';
+      sessionStorage.removeItem('fd_link_token');
+      const ex = await fetch(API + '/api/exchange_public_token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ public_token, institution_name: metadata.institution?.name })
+      });
+      const exData = await ex.json();
+      if (exData.error) {
+        status.textContent = 'Error: ' + exData.error;
+        return;
+      }
+      status.textContent = 'Account linked!';
+      await refreshAll();
+    },
+    onExit: (err) => {
+      sessionStorage.removeItem('fd_link_token');
+      if (err) status.textContent = 'Link exited: ' + (err.error_message || err.error_code || '');
+    },
+  });
+}
+
 async function startLink() {
   const status = document.getElementById('status');
   status.textContent = 'Creating link token...';
@@ -297,27 +325,8 @@ async function startLink() {
     const data = await res.json();
     if (!data.link_token) throw new Error(data.error || 'No link token returned');
 
-    const handler = Plaid.create({
-      token: data.link_token,
-      onSuccess: async (public_token, metadata) => {
-        status.textContent = 'Linking account...';
-        const ex = await fetch(API + '/api/exchange_public_token', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ public_token, institution_name: metadata.institution?.name })
-        });
-        const exData = await ex.json();
-        if (exData.error) {
-          status.textContent = 'Error: ' + exData.error;
-          return;
-        }
-        status.textContent = 'Account linked!';
-        await refreshAll();
-      },
-      onExit: (err) => {
-        if (err) status.textContent = 'Link exited: ' + (err.error_message || err.error_code || '');
-      },
-    });
+    sessionStorage.setItem('fd_link_token', data.link_token);
+    const handler = createLinkHandler(data.link_token);
     handler.open();
     status.textContent = '';
   } catch (e) {
@@ -326,6 +335,20 @@ async function startLink() {
 }
 
 document.getElementById('link-btn').addEventListener('click', startLink);
+
+// ---- OAuth redirect resume (Electron custom protocol) ----
+if (window.electronAPI) {
+  window.electronAPI.onOAuthRedirect((url) => {
+    const token = sessionStorage.getItem('fd_link_token');
+    const status = document.getElementById('status');
+    if (!token) {
+      status.textContent = 'OAuth redirect received but no pending Link session.';
+      return;
+    }
+    const handler = createLinkHandler(token, url);
+    handler.open();
+  });
+}
 
 // ---- Theme ----
 function applyTheme(theme) {
