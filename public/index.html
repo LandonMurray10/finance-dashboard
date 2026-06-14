@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Finance Dashboard</title>
+<script src="https://cdn.plaid.com/link/v2/stable/link-initialize.js"></script>
+<style>
+  :root {
+    --bg: #0f1115;
+    --panel: #1a1d24;
+    --panel2: #22262f;
+    --border: #2e333d;
+    --text: #e6e8eb;
+    --muted: #9aa3b2;
+    --accent: #4f8cff;
+    --green: #3ddc97;
+    --red: #ff6b6b;
+  }
+  html[data-theme="light"] {
+    --bg: #f4f5f7;
+    --panel: #ffffff;
+    --panel2: #eef0f3;
+    --border: #d8dce2;
+    --text: #1a1d24;
+    --muted: #6b7280;
+    --accent: #3b6fe0;
+    --green: #1f9d6b;
+    --red: #d9534f;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    transition: background 0.15s, color 0.15s;
+  }
+  header {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 16px 24px; border-bottom: 1px solid var(--border);
+  }
+  header h1 { margin: 0; font-size: 20px; }
+  button {
+    background: var(--accent); color: white; border: none;
+    padding: 8px 14px; border-radius: 6px; cursor: pointer; font-size: 14px;
+  }
+  button.secondary { background: var(--panel2); color: var(--text); border: 1px solid var(--border); }
+  button.danger { background: var(--red); }
+  button:hover { opacity: 0.9; }
+
+  .container { display: flex; gap: 16px; padding: 16px 24px; }
+  .col { flex: 1; min-width: 0; }
+
+  .panel {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 10px; padding: 16px; margin-bottom: 16px;
+  }
+  .panel h2 { margin: 0 0 12px; font-size: 15px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+
+  .account-row, .item-row {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 14px;
+  }
+  .account-row:last-child, .item-row:last-child { border-bottom: none; }
+  .muted { color: var(--muted); font-size: 12px; }
+
+  .txn {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 0; border-bottom: 1px solid var(--border);
+  }
+  .txn:last-child { border-bottom: none; }
+  .txn .info { flex: 1; min-width: 0; }
+  .txn .name { font-size: 14px; font-weight: 500; }
+  .txn .meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .txn .amount { font-size: 14px; font-weight: 600; white-space: nowrap; }
+  .amount.neg { color: var(--red); }
+  .amount.pos { color: var(--green); }
+
+  .txn.draggable { cursor: grab; }
+  .txn.dragging { opacity: 0.4; }
+
+  .box-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
+  .box-card {
+    background: var(--panel2); border: 1px solid var(--border); border-radius: 8px;
+    padding: 12px; cursor: pointer; transition: border-color 0.1s, transform 0.1s;
+  }
+  .box-card:hover { border-color: var(--accent); }
+  .box-card.drag-over { border-color: var(--accent); border-style: dashed; transform: scale(1.02); }
+  .box-card .box-title { font-weight: 600; font-size: 14px; margin-bottom: 6px; display:flex; justify-content:space-between; align-items:center; }
+  .box-card .box-total { font-size: 18px; font-weight: 700; }
+  .box-card .box-count { font-size: 12px; color: var(--muted); }
+  .budget-bar {
+    width: 100%; height: 6px; border-radius: 3px; background: var(--border);
+    margin-top: 8px; overflow: hidden;
+  }
+  .budget-bar-fill {
+    height: 100%; background: var(--accent); border-radius: 3px;
+    transition: width 0.2s;
+  }
+  .budget-bar-fill.over { background: var(--red); }
+  .budget-label {
+    font-size: 11px; color: var(--muted); margin-top: 4px; cursor: pointer;
+  }
+  .budget-label:hover { color: var(--accent); }
+  .budget-input {
+    width: 100%; margin-top: 4px; background: var(--panel); color: var(--text);
+    border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px; font-size: 12px;
+  }
+  .box-card .remove-cat { cursor: pointer; color: var(--muted); font-size: 12px; }
+  .box-card .remove-cat:hover { color: var(--red); }
+
+  .back-btn { margin-bottom: 12px; }
+
+  .add-box-card {
+    display: flex; align-items: center; justify-content: center;
+    min-height: 76px; border-style: dashed; color: var(--muted);
+  }
+  .add-box-card:hover { color: var(--accent); }
+  .add-box-plus { font-size: 28px; line-height: 1; }
+  .add-box-form { width: 100%; }
+  .add-box-input {
+    width: 100%; background: var(--panel); color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 6px 8px; font-size: 13px;
+  }
+
+  .add-cat { display: flex; gap: 8px; margin-top: 10px; }
+  .add-cat input {
+    flex: 1; background: var(--panel2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 6px 8px; font-size: 13px;
+  }
+
+  .toolbar { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
+  .toolbar input[type=date] {
+    background: var(--panel2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 6px 8px; font-size: 13px;
+  }
+  .empty { color: var(--muted); font-size: 13px; padding: 12px 0; text-align: center; }
+  .status { font-size: 12px; color: var(--muted); margin-top: 8px; }
+  a.link { color: var(--accent); }
+
+  nav.tabs {
+    display: flex; gap: 4px; padding: 0 24px; border-bottom: 1px solid var(--border);
+    background: var(--panel);
+  }
+  nav.tabs .tab {
+    padding: 10px 16px; cursor: pointer; font-size: 14px; color: var(--muted);
+    border-bottom: 2px solid transparent;
+  }
+  nav.tabs .tab:hover { color: var(--text); }
+  nav.tabs .tab.active { color: var(--text); border-bottom-color: var(--accent); }
+  .page { display: none; }
+  .page.active { display: block; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Finance Dashboard</h1>
+  <div style="display:flex; gap:8px;">
+    <button id="theme-toggle" class="secondary">🌙 Dark</button>
+    <button id="link-btn">+ Link Account</button>
+  </div>
+</header>
+
+<nav class="tabs">
+  <div class="tab active" data-page="page-home">Home</div>
+  <div class="tab" data-page="page-feed">Transaction Feed</div>
+  <div class="tab" data-page="page-institutions">Linked Institutions</div>
+</nav>
+
+<div class="page active" id="page-home">
+  <div class="container">
+    <div class="col">
+      <div class="panel">
+        <h2>Categories</h2>
+        <div class="box-grid" id="box-grid"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="page" id="page-institutions">
+  <div class="container">
+    <div class="col" style="flex: 0 0 280px;">
+      <div class="panel">
+        <h2>Linked Institutions</h2>
+        <div id="items-list"><div class="empty">No accounts linked yet.</div></div>
+      </div>
+    </div>
+    <div class="col">
+      <div class="panel">
+        <h2>Accounts</h2>
+        <div id="accounts-list"><div class="empty">Link an account to see balances.</div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="page" id="page-feed">
+  <div class="container">
+    <div class="col">
+      <div class="panel">
+        <h2>Transaction Feed</h2>
+        <div class="toolbar">
+          <label class="muted">From <input type="date" id="start-date"></label>
+          <label class="muted">To <input type="date" id="end-date"></label>
+          <button id="refresh-btn" class="secondary">Refresh</button>
+          <button id="undo-btn" class="secondary" disabled>Undo Last</button>
+          <span class="status" id="status"></span>
+        </div>
+        <div class="box-grid" id="box-grid-feed" style="margin-bottom:16px;"></div>
+        <div class="muted" style="margin-bottom:8px;">Drag a transaction onto a category box above to categorize it.</div>
+        <div id="txn-list"><div class="empty">No transactions loaded. Link an account and click Refresh.</div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="page" id="page-category">
+  <div class="container">
+    <div class="col">
+      <div class="panel">
+        <button id="back-to-home" class="secondary back-btn">&larr; Back</button>
+        <h2 id="category-title">Category</h2>
+        <div id="category-txn-list"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const API = ''; // same origin
+
+// ---- State ----
+const DEFAULT_CATEGORIES = ['Uncategorized', 'Groceries', 'Dining', 'Bills & Utilities', 'Transportation', 'Shopping', 'Income', 'Transfer', 'Entertainment', 'Savings/Investments'];
+
+function loadCategories() {
+  const saved = localStorage.getItem('fd_categories');
+  return saved ? JSON.parse(saved) : DEFAULT_CATEGORIES.slice();
+}
+function saveCategories(cats) {
+  localStorage.setItem('fd_categories', JSON.stringify(cats));
+}
+function loadAssignments() {
+  const saved = localStorage.getItem('fd_assignments');
+  return saved ? JSON.parse(saved) : {};
+}
+function saveAssignments(map) {
+  localStorage.setItem('fd_assignments', JSON.stringify(map));
+}
+function loadBudgets() {
+  const saved = localStorage.getItem('fd_budgets');
+  return saved ? JSON.parse(saved) : {};
+}
+function saveBudgets(map) {
+  localStorage.setItem('fd_budgets', JSON.stringify(map));
+}
+
+let categories = loadCategories();
+let assignments = loadAssignments(); // transaction_id -> category
+let budgets = loadBudgets(); // category -> budget amount
+let transactions = [];
+let dragHistory = []; // stack of { txnId, previous }
+
+function updateUndoBtn() {
+  document.getElementById('undo-btn').disabled = dragHistory.length === 0;
+}
+
+function undoLastDrag() {
+  const last = dragHistory.pop();
+  if (!last) return;
+  if (last.previous === undefined) {
+    delete assignments[last.txnId];
+  } else {
+    assignments[last.txnId] = last.previous;
+  }
+  saveAssignments(assignments);
+  renderTransactions();
+  renderBoxes();
+  updateUndoBtn();
+}
+
+// ---- Date defaults: last 30 days ----
+const today = new Date();
+const past = new Date();
+past.setDate(past.getDate() - 30);
+document.getElementById('end-date').value = today.toISOString().slice(0,10);
+document.getElementById('start-date').value = past.toISOString().slice(0,10);
+
+// ---- Plaid Link ----
+async function startLink() {
+  const status = document.getElementById('status');
+  status.textContent = 'Creating link token...';
+  try {
+    const res = await fetch(API + '/api/create_link_token', { method: 'POST' });
+    const data = await res.json();
+    if (!data.link_token) throw new Error(data.error || 'No link token returned');
+
+    const handler = Plaid.create({
+      token: data.link_token,
+      onSuccess: async (public_token, metadata) => {
+        status.textContent = 'Linking account...';
+        const ex = await fetch(API + '/api/exchange_public_token', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ public_token, institution_name: metadata.institution?.name })
+        });
+        const exData = await ex.json();
+        if (exData.error) {
+          status.textContent = 'Error: ' + exData.error;
+          return;
+        }
+        status.textContent = 'Account linked!';
+        await refreshAll();
+      },
+      onExit: (err) => {
+        if (err) status.textContent = 'Link exited: ' + (err.error_message || err.error_code || '');
+      },
+    });
+    handler.open();
+    status.textContent = '';
+  } catch (e) {
+    status.textContent = 'Error: ' + e.message + ' (server not running or Plaid keys not configured)';
+  }
+}
+
+document.getElementById('link-btn').addEventListener('click', startLink);
+
+// ---- Theme ----
+function applyTheme(theme) {
+  document.documentElement.setAttribute('data-theme', theme);
+  document.getElementById('theme-toggle').textContent = theme === 'light' ? '☀️ Light' : '🌙 Dark';
+  localStorage.setItem('fd_theme', theme);
+}
+applyTheme(localStorage.getItem('fd_theme') || 'dark');
+document.getElementById('theme-toggle').addEventListener('click', () => {
+  const current = document.documentElement.getAttribute('data-theme') || 'dark';
+  applyTheme(current === 'light' ? 'dark' : 'light');
+});
+
+// ---- Tabs / Pages ----
+function showPage(pageId, tabPage) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.getElementById(pageId).classList.add('active');
+  document.querySelectorAll('nav.tabs .tab').forEach(t => {
+    t.classList.toggle('active', t.dataset.page === (tabPage || pageId));
+  });
+}
+document.querySelectorAll('nav.tabs .tab').forEach(tab => {
+  tab.addEventListener('click', () => showPage(tab.dataset.page));
+});
+document.getElementById('back-to-home').addEventListener('click', () => showPage('page-home'));
+
+// ---- Items / Accounts ----
+async function loadItems() {
+  const res = await fetch(API + '/api/items');
+  const items = await res.json();
+  const container = document.getElementById('items-list');
+  if (!items.length) {
+    container.innerHTML = '<div class="empty">No accounts linked yet.</div>';
+    return;
+  }
+  container.innerHTML = '';
+  items.forEach(item => {
+    const row = document.createElement('div');
+    row.className = 'item-row';
+    row.innerHTML = `
+      <div>
+        <div>${item.institution_name}</div>
+        <div class="muted">Linked ${new Date(item.added_at).toLocaleDateString()}</div>
+      </div>
+      <button class="danger" data-item="${item.item_id}" style="padding:4px 8px;font-size:12px;">Remove</button>
+    `;
+    row.querySelector('button').addEventListener('click', async () => {
+      await fetch(API + '/api/items/' + item.item_id, { method: 'DELETE' });
+      await refreshAll();
+    });
+    container.appendChild(row);
+  });
+}
+
+async function loadAccounts() {
+  const container = document.getElementById('accounts-list');
+  try {
+    const res = await fetch(API + '/api/accounts');
+    const data = await res.json();
+    const accounts = data.accounts || [];
+    if (!accounts.length) {
+      container.innerHTML = '<div class="empty">Link an account to see balances.</div>';
+      return;
+    }
+    container.innerHTML = '';
+    accounts.forEach(a => {
+      const row = document.createElement('div');
+      row.className = 'account-row';
+      const bal = a.balances.current != null ? '$' + a.balances.current.toFixed(2) : '—';
+      row.innerHTML = `
+        <div>
+          <div>${a.name}</div>
+          <div class="muted">${a.institution_name} · ${a.subtype || a.type}</div>
+        </div>
+        <div>${bal}</div>
+      `;
+      container.appendChild(row);
+    });
+  } catch (e) {
+    container.innerHTML = '<div class="empty">Could not load accounts.</div>';
+  }
+}
+
+// ---- Transactions ----
+async function loadTransactions() {
+  const status = document.getElementById('status');
+  const start = document.getElementById('start-date').value;
+  const end = document.getElementById('end-date').value;
+  status.textContent = 'Loading transactions...';
+  try {
+    const res = await fetch(API + `/api/transactions?start_date=${start}&end_date=${end}`);
+    const data = await res.json();
+    transactions = (data.transactions || []).sort((a,b) => b.date.localeCompare(a.date));
+    status.textContent = `${transactions.length} transactions`;
+    renderTransactions();
+    renderBoxes();
+  } catch (e) {
+    status.textContent = 'Error loading transactions';
+  }
+}
+
+function getCategory(txn) {
+  return assignments[txn.transaction_id] || mapPlaidCategory(txn.plaid_category);
+}
+
+function mapPlaidCategory(plaidCat) {
+  if (!plaidCat) return 'Uncategorized';
+  const c = plaidCat.toUpperCase();
+  if (c.includes('FOOD_AND_DRINK') || c.includes('RESTAURANT')) return 'Dining';
+  if (c.includes('GROCER')) return 'Groceries';
+  if (c.includes('TRANSPORT')) return 'Transportation';
+  if (c.includes('TRAVEL')) return 'Transportation';
+  if (c.includes('SHOP') || c.includes('MERCHANDISE')) return 'Shopping';
+  if (c.includes('BILL') || c.includes('UTILIT') || c.includes('LOAN')) return 'Bills & Utilities';
+  if (c.includes('INCOME') || c.includes('PAYROLL')) return 'Income';
+  if (c.includes('TRANSFER')) return 'Transfer';
+  if (c.includes('ENTERTAIN') || c.includes('RECREATION')) return 'Entertainment';
+  if (c.includes('INVEST')) return 'Savings/Investments';
+  return categories.includes('Uncategorized') ? 'Uncategorized' : categories[0];
+}
+
+function buildTxnRow(t, { draggable = false, showCategory = false } = {}) {
+  const row = document.createElement('div');
+  row.className = 'txn' + (draggable ? ' draggable' : '');
+  const amtClass = t.amount > 0 ? 'neg' : 'pos'; // Plaid: positive amount = money out
+  const amtDisplay = (t.amount > 0 ? '-' : '+') + '$' + Math.abs(t.amount).toFixed(2);
+
+  row.innerHTML = `
+    <div class="info">
+      <div class="name">${t.merchant_name || t.name}${t.pending ? ' <span class=\"muted\">(pending)</span>' : ''}</div>
+      <div class="meta">${t.date} · ${t.institution_name}${showCategory ? ' · ' + getCategory(t) : ''}</div>
+    </div>
+  `;
+  const amountDiv = document.createElement('div');
+  amountDiv.className = 'amount ' + amtClass;
+  amountDiv.textContent = amtDisplay;
+  row.appendChild(amountDiv);
+
+  if (draggable) {
+    row.draggable = true;
+    row.addEventListener('dragstart', (e) => {
+      e.dataTransfer.setData('text/plain', t.transaction_id);
+      row.classList.add('dragging');
+    });
+    row.addEventListener('dragend', () => row.classList.remove('dragging'));
+  }
+
+  return row;
+}
+
+function renderTransactions() {
+  const container = document.getElementById('txn-list');
+  const uncategorized = transactions.filter(t => !assignments[t.transaction_id]);
+  if (!uncategorized.length) {
+    container.innerHTML = '<div class="empty">No uncategorized transactions in this date range.</div>';
+    return;
+  }
+  container.innerHTML = '';
+  uncategorized.forEach(t => {
+    container.appendChild(buildTxnRow(t, { draggable: true, showCategory: true }));
+  });
+}
+
+// ---- Category boxes ----
+function buildBoxCard(cat) {
+  const txns = transactions.filter(t => getCategory(t) === cat);
+  const total = txns.reduce((sum, t) => sum + (t.amount > 0 ? t.amount : 0), 0);
+  const budget = budgets[cat];
+  const card = document.createElement('div');
+  card.className = 'box-card';
+
+  const pct = budget ? Math.min(100, (total / budget) * 100) : 0;
+  const over = budget && total > budget;
+
+  card.innerHTML = `
+    <div class="box-title">
+      <span>${cat}</span>
+      <span class="remove-cat" title="Remove category">✕</span>
+    </div>
+    <div class="box-total">$${total.toFixed(2)}</div>
+    <div class="box-count">${txns.length} transaction${txns.length === 1 ? '' : 's'}</div>
+    <div class="budget-bar"><div class="budget-bar-fill ${over ? 'over' : ''}" style="width:${pct}%"></div></div>
+    <div class="budget-label">${budget ? 'Budget: $' + budget.toFixed(2) : 'Set budget'}</div>
+  `;
+
+  const budgetLabel = card.querySelector('.budget-label');
+  budgetLabel.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const input = document.createElement('input');
+    input.type = 'number';
+    input.min = '0';
+    input.step = '0.01';
+    input.className = 'budget-input';
+    input.value = budget || '';
+    input.placeholder = 'Budget amount';
+    budgetLabel.replaceWith(input);
+    input.focus();
+    const commit = () => {
+      const val = parseFloat(input.value);
+      if (!isNaN(val) && val > 0) budgets[cat] = val;
+      else delete budgets[cat];
+      saveBudgets(budgets);
+      renderBoxes();
+    };
+    input.addEventListener('blur', commit);
+    input.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') commit();
+      if (ev.key === 'Escape') renderBoxes();
+    });
+    input.addEventListener('click', (e) => e.stopPropagation());
+  });
+
+  card.querySelector('.remove-cat').addEventListener('click', (e) => {
+    e.stopPropagation();
+    categories = categories.filter(c => c !== cat);
+    saveCategories(categories);
+    // Reassign any transactions in this category back to Uncategorized
+    Object.keys(assignments).forEach(id => {
+      if (assignments[id] === cat) assignments[id] = 'Uncategorized';
+    });
+    saveAssignments(assignments);
+    renderTransactions();
+    renderBoxes();
+  });
+
+  card.addEventListener('click', () => showCategoryDetail(cat));
+
+  card.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    card.classList.add('drag-over');
+  });
+  card.addEventListener('dragleave', () => card.classList.remove('drag-over'));
+  card.addEventListener('drop', (e) => {
+    e.preventDefault();
+    card.classList.remove('drag-over');
+    const txnId = e.dataTransfer.getData('text/plain');
+    if (!txnId) return;
+    dragHistory.push({ txnId, previous: assignments[txnId] });
+    assignments[txnId] = cat;
+    saveAssignments(assignments);
+    renderTransactions();
+    renderBoxes();
+    updateUndoBtn();
+  });
+
+  return card;
+}
+
+function buildAddBoxCard() {
+  const card = document.createElement('div');
+  card.className = 'box-card add-box-card';
+
+  const plus = document.createElement('div');
+  plus.className = 'add-box-plus';
+  plus.textContent = '+';
+
+  const form = document.createElement('div');
+  form.className = 'add-box-form';
+  form.style.display = 'none';
+  form.innerHTML = `<input type="text" placeholder="Category name..." class="add-box-input">`;
+  const input = form.querySelector('input');
+
+  function showForm() {
+    plus.style.display = 'none';
+    form.style.display = 'block';
+    input.value = '';
+    input.focus();
+  }
+  function hideForm() {
+    plus.style.display = 'flex';
+    form.style.display = 'none';
+  }
+  function commit() {
+    const name = input.value.trim();
+    if (name) addCategory(name);
+    else hideForm();
+  }
+
+  card.addEventListener('click', (e) => {
+    if (form.style.display === 'none') showForm();
+  });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') commit();
+    if (e.key === 'Escape') hideForm();
+  });
+  input.addEventListener('blur', () => {
+    if (!input.value.trim()) hideForm();
+    else commit();
+  });
+  input.addEventListener('click', (e) => e.stopPropagation());
+
+  card.appendChild(plus);
+  card.appendChild(form);
+  return card;
+}
+
+function renderBoxes() {
+  ['box-grid', 'box-grid-feed'].forEach(gridId => {
+    const grid = document.getElementById(gridId);
+    grid.innerHTML = '';
+    categories.forEach(cat => grid.appendChild(buildBoxCard(cat)));
+    grid.appendChild(buildAddBoxCard());
+  });
+}
+
+// ---- Category detail page ----
+function showCategoryDetail(cat) {
+  document.getElementById('category-title').textContent = cat;
+  const list = document.getElementById('category-txn-list');
+  const txns = transactions.filter(t => getCategory(t) === cat);
+  list.innerHTML = '';
+  if (!txns.length) {
+    list.innerHTML = '<div class="empty">No transactions in this category.</div>';
+  } else {
+    txns.forEach(t => list.appendChild(buildTxnRow(t)));
+  }
+  showPage('page-category', 'page-home');
+}
+
+function addCategory(name) {
+  name = (name || '').trim();
+  if (!name || categories.includes(name)) return;
+  categories.push(name);
+  saveCategories(categories);
+  renderTransactions();
+  renderBoxes();
+}
+
+document.getElementById('refresh-btn').addEventListener('click', loadTransactions);
+document.getElementById('undo-btn').addEventListener('click', undoLastDrag);
+
+async function refreshAll() {
+  await loadItems();
+  await loadAccounts();
+  await loadTransactions();
+}
+
+refreshAll();
+</script>
+</body>
+</html>
